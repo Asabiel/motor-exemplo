@@ -1,0 +1,30 @@
+engineKey: motor-credito-exemplo
+engineType: NATIVE
+tenantId: default
+
+image:
+  repository: ghcr.io/plataforma-decisao/engine-runtime
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+controlPlaneUrl: http://control-plane.plataforma-decisao-dev.svc.cluster.local:8080
+kafkaBootstrapServers: kafka-bootstrap.infra-dev.svc.cluster.local:9092
+readinessRequireSnapshot: false
+
+resources:
+  requests:
+    cpu: 150m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+hpa:
+  enabled: false
+
+pdb:
+  enabled: false
+
+serviceMonitor:
+  enabled: false

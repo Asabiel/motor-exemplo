@@ -1,0 +1,6 @@
+apiVersion: v2
+name: decision-engine-runtime
+description: Helm Chart declarativo para motores NATIVE e APACHE_KIE_DMN da Plataforma Interna de Decisão (AKS/EKS, GitOps Pull-Based, RN-018)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

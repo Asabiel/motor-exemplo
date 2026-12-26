@@ -1,0 +1,11 @@
+# Compatível nativamente com Azure AKS GitOps Extension (Flux v2) e AWS EKS.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: motor-credito-exemplo
+  namespace: flux-system
+spec:
+  interval: 1m0s
+  url: https://github.com/Asabiel/motor-exemplo.git
+  ref:
+    branch: main

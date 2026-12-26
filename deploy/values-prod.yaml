@@ -1,0 +1,72 @@
+engineKey: motor-credito-exemplo
+engineType: NATIVE
+tenantId: default
+
+image:
+  # Azure ACR: <registro>.azurecr.io/plataforma-decisao/engine-runtime
+  # AWS ECR:   <account>.dkr.ecr.<regiao>.amazonaws.com/plataforma-decisao/engine-runtime
+  repository: ghcr.io/plataforma-decisao/engine-runtime
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+replicaCount: 3
+controlPlaneUrl: http://control-plane.plataforma-decisao-prod.svc.cluster.local:8080
+kafkaBootstrapServers: kafka-bootstrap.infra-prod.svc.cluster.local:9092
+readinessRequireSnapshot: true
+
+audit:
+  enabled: true
+  includeTrace: true
+  queueCapacity: 8192
+
+asyncEvaluation:
+  enabled: false
+  allowedReplyTopics: plataforma-decisao.decisions.evaluated.v1
+
+connectors:
+  allowedHosts: ""
+  allowHttpLocal: false
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+topologySpread:
+  whenUnsatisfiable: DoNotSchedule
+
+hpa:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 50
+
+pdb:
+  enabled: true
+  minAvailable: 2
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+
+# --- Segredos na Cloud (NUNCA versione valores literais neste repositório) ---
+# Azure AKS (Key Vault CSI Driver ou External Secrets Operator):
+# envFromSecrets:
+#   - motor-credito-exemplo-secrets   # APP_AUDIT_MASKING_SALT, SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG...
+#
+# AWS EKS (External Secrets Operator + AWS Secrets Manager):
+# envFromSecrets:
+#   - motor-credito-exemplo-secrets
+envFromSecrets: []
+
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+  # Azure Workload Identity:
+  #   azure.workload.identity/client-id: "<CLIENT_ID>"
+  # AWS IRSA:
+  #   eks.amazonaws.com/role-arn: "arn:aws:iam::<ACCOUNT_ID>:role/motor-credito-exemplo"

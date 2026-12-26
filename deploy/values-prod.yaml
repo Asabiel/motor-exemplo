@@ -1,3 +1,6 @@
+# Consumido pelo Helm Chart central da plataforma (oci://<registry>/charts/decision-engine-runtime)
+# via ArgoCD ou Flux v2 no cluster Kubernetes (Azure AKS / AWS EKS).
+
 engineKey: motor-credito-exemplo
 engineType: NATIVE
 tenantId: default
@@ -52,21 +55,14 @@ serviceMonitor:
   enabled: true
   interval: 15s
 
-# --- Segredos na Cloud (NUNCA versione valores literais neste repositório) ---
-# Azure AKS (Key Vault CSI Driver ou External Secrets Operator):
-# envFromSecrets:
-#   - motor-credito-exemplo-secrets   # APP_AUDIT_MASKING_SALT, SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG...
-#
-# AWS EKS (External Secrets Operator + AWS Secrets Manager):
-# envFromSecrets:
-#   - motor-credito-exemplo-secrets
+# NUNCA versione segredos neste repositório. Referencie Secrets gerenciadas por
+# Azure Key Vault CSI (AKS) ou External Secrets Operator / AWS Secrets Manager (EKS).
 envFromSecrets: []
+  # - motor-credito-exemplo-secrets
 
 serviceAccount:
   create: false
   name: ""
   annotations: {}
-  # Azure Workload Identity:
-  #   azure.workload.identity/client-id: "<CLIENT_ID>"
-  # AWS IRSA:
-  #   eks.amazonaws.com/role-arn: "arn:aws:iam::<ACCOUNT_ID>:role/motor-credito-exemplo"
+  # Azure Workload Identity: azure.workload.identity/client-id: "<CLIENT_ID>"
+  # AWS IRSA:                eks.amazonaws.com/role-arn: "arn:aws:iam::<ACCOUNT_ID>:role/motor-credito-exemplo"

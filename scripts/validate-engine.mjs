@@ -13,6 +13,12 @@ const VALID_OPERATORS = new Set([
   'IN',
   'CONTAINS',
 ]);
+const FORBIDDEN_SECRET_PATTERNS = [
+  /^\s*password\s*:/im,
+  /^\s*maskingSalt\s*:/im,
+  /SASL_JAAS_CONFIG/i,
+  /BEGIN [A-Z ]*PRIVATE KEY/,
+];
 
 const errors = [];
 const assert = (cond, msg) => {
@@ -21,6 +27,13 @@ const assert = (cond, msg) => {
 
 function readYamlScalar(text, key) {
   const match = text.match(new RegExp(`^${key}:\\s*["']?([^"'\\r\\n#]+?)["']?\\s*(?:#.*)?$`, 'm'));
+  return match ? match[1].trim() : null;
+}
+
+function readYamlNestedScalar(text, section, key) {
+  const blockMatch = text.match(new RegExp(`^${section}:\\s*\\r?\\n((?:(?:  |\\s*#).*\\r?\\n?)*)`, 'm'));
+  if (!blockMatch) return null;
+  const match = blockMatch[1].match(new RegExp(`^\\s+${key}:\\s*["']?([^"'\\r\\n#]+?)["']?\\s*(?:#.*)?$`, 'm'));
   return match ? match[1].trim() : null;
 }
 
@@ -55,7 +68,7 @@ assert(outputFields.length > 0, 'engine.yaml deve declarar ao menos 1 campo em o
 const inputSet = new Set(inputFields);
 const outputSet = new Set(outputFields);
 
-// 2. Regras (NATIVE: rules/<engineKey>.json)
+// 2. Regras (NATIVE: rules/<engineKey>.json | DMN: rules/<engineKey>.dmn)
 if (engineType === 'NATIVE') {
   const rulesPath = join(ROOT, 'rules', `${engineKey}.json`);
   assert(existsSync(rulesPath), `Arquivo de regras ausente: rules/${engineKey}.json`);
@@ -93,6 +106,9 @@ if (engineType === 'NATIVE') {
       assert(fallbacks <= 1, `Permitido no máximo 1 fallback sem condições (encontrados: ${fallbacks})`);
     }
   }
+} else if (engineType === 'APACHE_KIE_DMN') {
+  const dmnPath = join(ROOT, 'rules', `${engineKey}.dmn`);
+  assert(existsSync(dmnPath), `Arquivo DMN ausente: rules/${engineKey}.dmn`);
 }
 
 // 3. Cenários de regressão
@@ -112,14 +128,39 @@ if (existsSync(scenariosPath)) {
   }
 }
 
-// 4. Consistência de engineKey nos values do Helm
+// 4. Validação dos values de ambiente (consumidos pelo Helm Chart central da plataforma)
 for (const env of ['dev', 'hml', 'prod']) {
   const vf = join(ROOT, 'deploy', `values-${env}.yaml`);
   assert(existsSync(vf), `Arquivo de ambiente ausente: deploy/values-${env}.yaml`);
-  if (existsSync(vf)) {
-    const content = readFileSync(vf, 'utf-8');
-    const vKey = readYamlScalar(content, 'engineKey');
-    assert(vKey === engineKey, `deploy/values-${env}.yaml possui engineKey='${vKey}', esperado '${engineKey}'`);
+  if (!existsSync(vf)) continue;
+
+  const content = readFileSync(vf, 'utf-8');
+  const vKey = readYamlScalar(content, 'engineKey');
+  const vType = readYamlScalar(content, 'engineType');
+  const repo = readYamlNestedScalar(content, 'image', 'repository');
+  const tag = readYamlNestedScalar(content, 'image', 'tag');
+  const cpUrl = readYamlScalar(content, 'controlPlaneUrl');
+  const kafka = readYamlScalar(content, 'kafkaBootstrapServers');
+
+  assert(vKey === engineKey, `deploy/values-${env}.yaml: engineKey='${vKey}', esperado '${engineKey}'`);
+  assert(vType === engineType, `deploy/values-${env}.yaml: engineType='${vType}', esperado '${engineType}'`);
+  assert(Boolean(repo), `deploy/values-${env}.yaml: image.repository obrigatório`);
+  assert(Boolean(tag), `deploy/values-${env}.yaml: image.tag obrigatório`);
+  assert(Boolean(cpUrl), `deploy/values-${env}.yaml: controlPlaneUrl obrigatório`);
+  assert(Boolean(kafka), `deploy/values-${env}.yaml: kafkaBootstrapServers obrigatório`);
+
+  // Guardrail de segurança: nenhum segredo literal nos arquivos YAML
+  for (const pat of FORBIDDEN_SECRET_PATTERNS) {
+    assert(!pat.test(content), `deploy/values-${env}.yaml contém possível segredo literal (${pat})`);
+  }
+
+  // Guardrails estritos de produção (RN-018)
+  if (env === 'prod') {
+    assert(tag && tag.toLowerCase() !== 'latest', 'deploy/values-prod.yaml: proibido usar image.tag "latest" em produção (use tag imutável)');
+    assert(readYamlScalar(content, 'readinessRequireSnapshot') === 'true', 'deploy/values-prod.yaml: readinessRequireSnapshot deve ser true');
+    assert(readYamlNestedScalar(content, 'topologySpread', 'whenUnsatisfiable') === 'DoNotSchedule', 'deploy/values-prod.yaml: topologySpread.whenUnsatisfiable deve ser DoNotSchedule');
+    assert(readYamlNestedScalar(content, 'hpa', 'enabled') === 'true', 'deploy/values-prod.yaml: hpa.enabled deve ser true');
+    assert(readYamlNestedScalar(content, 'pdb', 'enabled') === 'true', 'deploy/values-prod.yaml: pdb.enabled deve ser true');
   }
 }
 
@@ -134,4 +175,5 @@ function finish() {
   console.log(`✅ Motor '${engineKey}' (${engineType}, tenant='${tenantId}') validado com sucesso.`);
   console.log(`   inputFields:  ${inputFields.join(', ')}`);
   console.log(`   outputFields: ${outputFields.join(', ')}`);
+  console.log('   values (dev/hml/prod) e guardrails de produção/segurança OK.');
 }

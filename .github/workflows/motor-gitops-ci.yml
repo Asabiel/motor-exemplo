@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   validate-motor:
-    name: Validar Contrato, Regras e Cenários
+    name: Validar Contrato, Regras, Cenários e Guardrails
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -23,63 +23,13 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Validar engine.yaml, regras, cenários e values
+      - name: Validar engine.yaml, regras, cenários e deploy/values-*.yaml
         run: node scripts/validate-engine.mjs
 
-  validate-helm-gitops:
-    name: Validar Helm Chart & Manifestos GitOps (AKS/EKS)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Helm
-        uses: azure/setup-helm@v4
-        with:
-          version: "v3.17.2"
-
-      - name: Helm lint (strict)
-        run: helm lint charts/decision-engine-runtime --strict
-
-      - name: Renderizar e validar manifests (dev, hml, prod)
-        run: |
-          mkdir -p rendered
-          for env in dev hml prod; do
-            helm template motor-credito-exemplo charts/decision-engine-runtime \
-              -n "motores-decisao-${env}" \
-              -f "deploy/values-${env}.yaml" > "rendered/${env}.yaml"
-            echo "=== Validando ${env} ==="
-            grep -q 'name: motor-credito-exemplo-runtime' "rendered/${env}.yaml"
-            grep -q 'ENGINE_KEY: "motor-credito-exemplo"' "rendered/${env}.yaml"
-            grep -q 'readOnlyRootFilesystem: true' "rendered/${env}.yaml"
-            grep -q 'runAsNonRoot: true' "rendered/${env}.yaml"
-            grep -q 'path: /actuator/health/readiness' "rendered/${env}.yaml"
-          done
-          echo "=== Validando recursos HA em prod ==="
-          grep -q 'kind: PodDisruptionBudget' rendered/prod.yaml
-          grep -q 'kind: HorizontalPodAutoscaler' rendered/prod.yaml
-          grep -q 'kind: ServiceMonitor' rendered/prod.yaml
-          grep -q 'whenUnsatisfiable: DoNotSchedule' rendered/prod.yaml
-
-      - name: Validar sintaxe dos manifestos ArgoCD e Flux
-        run: |
-          python3 - <<'PY'
-          import glob, sys
-          import yaml
-          files = sorted(glob.glob("deploy/argocd/*.yaml") + glob.glob("deploy/flux/*.yaml"))
-          if not files:
-              sys.exit("Nenhum manifesto GitOps encontrado.")
-          for path in files:
-              with open(path, encoding="utf-8") as fh:
-                  docs = list(yaml.safe_load_all(fh))
-              assert docs and all(isinstance(d, dict) and "apiVersion" in d and "kind" in d for d in docs), f"Manifesto inválido: {path}"
-              print(f"OK: {path}")
-          PY
-
   sync-control-plane-gitops:
-    name: Sincronizar Draft no Control Plane (GitOps Webhook US-030)
+    name: Sincronizar Draft no Control Plane (Webhook US-030)
     runs-on: ubuntu-latest
-    needs: [validate-motor, validate-helm-gitops]
+    needs: [validate-motor]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     env:
       CONTROL_PLANE_URL: ${{ vars.CONTROL_PLANE_URL }}
